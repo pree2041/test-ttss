@@ -1,0 +1,6 @@
+@EvacuationPlanningMonitoringAPI_HostAddress = http://localhost:5233
+
+GET {{EvacuationPlanningMonitoringAPI_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
