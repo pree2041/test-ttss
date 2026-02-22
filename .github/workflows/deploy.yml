@@ -1,9 +1,9 @@
 name: Build and Deploy to Azure Container Apps
-
 on:
+  workflow_dispatch:  
   push:
     branches:
-      - main
+      - main           
 
 env:
   ACR_NAME: evacuationregistry
