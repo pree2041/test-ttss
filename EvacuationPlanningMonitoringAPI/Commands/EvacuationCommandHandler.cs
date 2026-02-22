@@ -59,58 +59,66 @@ namespace EvacuationPlanningMonitoringAPI.Commands
 
         public async Task<List<Evacuation>> Handle(GeneratePlanCommand request, CancellationToken cancellationToken)
         {
-            var db = _redis.GetDatabase();
-
-            _logger.LogInformation("Generating evacuation plan...");
-            var assignments = new List<Evacuation>();
-
-            var server = _redis.GetServer(_redis.GetEndPoints().First());
-            var zones = await GetListFromRedis<EvacuationZone>(db, server, "zone:*");
-            var vehicles = await GetListFromRedis<Vehicle>(db, server, "vehicle:*");
-
-            var sortedZones = zones.OrderByDescending(z => z.UrgencyLevel).ToList();
-            var availableVehicles = vehicles.Where(v => v.IsAvailable).ToList();
-
-            foreach (var zone in sortedZones)
+            try
             {
-                if (!availableVehicles.Any()) break;
+                var db = _redis.GetDatabase();
 
-                GeoCoordinate zoneCoordinate = new GeoCoordinate(zone.LocationCoordinates.Latitude, zone.LocationCoordinates.Longitude);
+                _logger.LogInformation("Generating evacuation plan...");
+                var assignments = new List<Evacuation>();
 
+                var server = _redis.GetServer(_redis.GetEndPoints().First());
+                var zones = await GetListFromRedis<EvacuationZone>(db, server, "zone:*");
+                var vehicles = await GetListFromRedis<Vehicle>(db, server, "vehicle:*");
 
-                var bestVehicleData = availableVehicles
-                    .Select(i => new
-                    {
-                        Vehicle = i,
-                        Distance = zoneCoordinate.GetDistanceTo(new GeoCoordinate(i.LocationCoordinates.Latitude, i.LocationCoordinates.Longitude)),
-                        FitsCapacity = i.Capacity >= zone.NumberOfPeople
-                    })
-                    .OrderByDescending(x => x.FitsCapacity) 
-                    .ThenBy(x => x.Distance)              
-                    .FirstOrDefault();
+                var sortedZones = zones.OrderByDescending(z => z.UrgencyLevel).ToList();
+                var availableVehicles = vehicles.Where(v => v.IsAvailable).ToList();
 
-                if (bestVehicleData != null)
+                foreach (var zone in sortedZones)
                 {
-                    var vehicle = bestVehicleData.Vehicle;
+                    if (!availableVehicles.Any()) break;
 
-                    vehicle.IsAvailable = false;
-                    await db.StringSetAsync($"vehicle:{vehicle.VehicleId}", JsonSerializer.Serialize(vehicle));
+                    GeoCoordinate zoneCoordinate = new GeoCoordinate(zone.LocationCoordinates.Latitude, zone.LocationCoordinates.Longitude);
 
-                    double travelTimeHours = bestVehicleData.Distance / vehicle.Speed;
+                    var bestVehicleData = availableVehicles
+                        .Select(i => new
+                        {
+                            Vehicle = i,
+                            Distance = zoneCoordinate.GetDistanceTo(new GeoCoordinate(i.LocationCoordinates.Latitude, i.LocationCoordinates.Longitude)),
+                            FitsCapacity = i.Capacity >= zone.NumberOfPeople
+                        })
+                        .OrderByDescending(x => x.FitsCapacity)
+                        .ThenBy(x => x.Distance)
+                        .FirstOrDefault();
 
-                    var assignment = new Evacuation
+                    if (bestVehicleData != null)
                     {
-                        ZoneId = zone.ZoneId,
-                        VehicleId = vehicle.VehicleId,
-                        ETA = DateTime.UtcNow.AddHours(travelTimeHours),
-                        NumberOfPeople = Math.Min(vehicle.Capacity, zone.NumberOfPeople)
-                    };
+                        var vehicle = bestVehicleData.Vehicle;
 
-                    assignments.Add(assignment);
-                    availableVehicles.Remove(vehicle);
+                        vehicle.IsAvailable = false;
+                        await db.StringSetAsync($"vehicle:{vehicle.VehicleId}", JsonSerializer.Serialize(vehicle));
+
+                        double travelTimeHours = bestVehicleData.Distance / vehicle.Speed;
+
+                        var assignment = new Evacuation
+                        {
+                            ZoneId = zone.ZoneId,
+                            VehicleId = vehicle.VehicleId,
+                            ETA = DateTime.UtcNow.AddHours(travelTimeHours),
+                            NumberOfPeople = Math.Min(vehicle.Capacity, zone.NumberOfPeople)
+                        };
+
+                        assignments.Add(assignment);
+                        availableVehicles.Remove(vehicle);
+                    }
                 }
+                return assignments;
             }
-            return assignments;
+            catch (Exception ex)
+            {
+                throw new InternalServerError(ex.Message);
+            }
+
+
         }
 
         private async Task<List<T>> GetListFromRedis<T>(IDatabase db, IServer server, string pattern)
