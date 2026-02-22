@@ -25,4 +25,5 @@ app.UseHttpsRedirection();
 app.UseAuthorization();
 app.MapControllers();
 
+app.Logger.LogInformation("EvacuationPlanningMonitoringAPI is starting...");
 app.Run();
