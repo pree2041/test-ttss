@@ -70,12 +70,27 @@ namespace EvacuationPlanningMonitoringAPI.Commands
                 var zones = await GetListFromRedis<EvacuationZone>(db, server, "zone:*");
                 var vehicles = await GetListFromRedis<Vehicle>(db, server, "vehicle:*");
 
+                _logger.LogInformation($"Fetched {zones.Count} zones and {vehicles.Count} vehicles from Redis.");
+
+                foreach (var v in vehicles)
+                {
+                    _logger.LogInformation($"Vehicle Check - ID: {v.VehicleId}, Available: {v.IsAvailable}, Speed: {v.Speed}");
+                }
+
                 var sortedZones = zones.OrderByDescending(z => z.UrgencyLevel).ToList();
-                var availableVehicles = vehicles.Where(v => v.IsAvailable).ToList();
+                var availableVehicles = vehicles.Where(v => v.IsAvailable && v.Speed > 0).ToList();
+
+                _logger.LogInformation($"Processing {sortedZones.Count} zones with {availableVehicles.Count} available vehicles (Speed > 0).");
 
                 foreach (var zone in sortedZones)
                 {
-                    if (!availableVehicles.Any()) break;
+                    _logger.LogInformation($"Processing Zone: {zone.ZoneId}, People: {zone.NumberOfPeople}, Urgency: {zone.UrgencyLevel}");
+
+                    if (!availableVehicles.Any())
+                    {
+                        _logger.LogWarning("No more available vehicles to assign.");
+                        break;
+                    }
 
                     GeoCoordinate zoneCoordinate = new GeoCoordinate(zone.LocationCoordinates.Latitude, zone.LocationCoordinates.Longitude);
 
@@ -94,6 +109,8 @@ namespace EvacuationPlanningMonitoringAPI.Commands
                     {
                         var vehicle = bestVehicleData.Vehicle;
 
+                        _logger.LogInformation($"Selected Vehicle: {vehicle.VehicleId} for Zone: {zone.ZoneId}. Distance: {bestVehicleData.Distance:F2}m, Capacity: {vehicle.Capacity}");
+
                         vehicle.IsAvailable = false;
                         await db.StringSetAsync($"vehicle:{vehicle.VehicleId}", JsonSerializer.Serialize(vehicle));
 
@@ -109,6 +126,10 @@ namespace EvacuationPlanningMonitoringAPI.Commands
 
                         assignments.Add(assignment);
                         availableVehicles.Remove(vehicle);
+                    }
+                    else
+                    {
+                        _logger.LogWarning($"No suitable vehicle found for Zone: {zone.ZoneId} among {availableVehicles.Count} available vehicles.");
                     }
                 }
                 return assignments;
