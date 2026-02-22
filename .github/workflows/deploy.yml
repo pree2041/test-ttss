@@ -31,7 +31,7 @@ jobs:
 
       - name: Build Docker Image
         run: |
-          docker build -t $ACR_NAME.azurecr.io/$IMAGE_NAME:latest .
+          docker build -t $ACR_NAME.azurecr.io/$IMAGE_NAME:latest ./EvacuationPlanningMonitoringAPI
 
       - name: Push Docker Image
         run: |
